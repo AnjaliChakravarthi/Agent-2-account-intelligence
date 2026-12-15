@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import ipaddress
+import re
+import socket
+from io import BytesIO
+from urllib.parse import urljoin, urlparse
+
+import httpx
+from bs4 import BeautifulSoup
+from pypdf import PdfReader
+
+from .config import get_settings
+
+BLOCKED_HOSTS={"localhost"}
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def _strip_control_chars(value: str) -> str:
+    return _CONTROL_CHARS_RE.sub("", value)
+
+
+def validate_public_url(url: str) -> str:
+    parsed=urlparse(url)
+    if parsed.scheme not in {"http","https"} or not parsed.hostname:
+        raise ValueError("Only public HTTP/HTTPS URLs are allowed")
+    host=parsed.hostname.lower()
+    if host in BLOCKED_HOSTS or host.endswith((".localhost", ".local", ".internal")):
+        raise ValueError("Private/local hosts are not allowed")
+    try:
+        for info in socket.getaddrinfo(host, None):
+            ip=ipaddress.ip_address(info[4][0])
+            if not ip.is_global: raise ValueError("Non-public IP address blocked")
+    except socket.gaierror as exc:
+        raise ValueError("Could not resolve source host") from exc
+    return url
+
+def fetch_document(url: str) -> dict:
+    settings=get_settings(); validate_public_url(url)
+    headers={"User-Agent":"AlphaHelion-AccountIntelligence/1.0 (public research; respects site access controls)"}
+    max_redirects = 3
+    current_url = url
+    with httpx.Client(timeout=settings.fetch_timeout_seconds, follow_redirects=False, headers=headers) as client:
+        response = client.get(current_url)
+        for _ in range(max_redirects):
+            if not response.is_redirect:
+                break
+            location = response.headers.get("location", "")
+            if not location:
+                raise ValueError("Redirect without location")
+            current_url = urljoin(current_url, location)
+            validate_public_url(current_url)
+            response = client.get(current_url)
+        if response.is_redirect:
+            raise ValueError(f"Too many redirects (max {max_redirects})")
+        response.raise_for_status()
+        if len(response.content)>settings.max_fetch_bytes: raise ValueError("Source exceeds configured size limit")
+        ctype=response.headers.get("content-type","").lower()
+        if "pdf" in ctype or url.lower().endswith(".pdf"):
+            reader=PdfReader(BytesIO(response.content))
+            text="\n".join((page.extract_text() or "") for page in reader.pages)
+            title=url.rsplit("/",1)[-1]
+        else:
+            soup=BeautifulSoup(response.text,"html.parser")
+            for node in soup(["script","style","nav","footer","header","noscript"]): node.decompose()
+            title=(soup.title.get_text(" ",strip=True) if soup.title else url)
+            text=soup.get_text(" ",strip=True)
+        title = _strip_control_chars(title)
+        text = re.sub(r" +", " ", _strip_control_chars(text)).strip()[:30000]
+        return {"url":str(response.url),"title":title,"text":text,"content_type":ctype,"status":response.status_code}

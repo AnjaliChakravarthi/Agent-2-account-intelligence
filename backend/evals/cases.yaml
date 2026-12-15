@@ -1,0 +1,8 @@
+# Evaluation cases for deterministic research workflow. Live result quality depends on SearXNG and source availability.
+cases:
+  - id: company-name-input
+    input: {query: "Research Acme Ltd", company_name: "Acme Ltd"}
+    expected: {requires_public_search: true, requires_citations: true}
+  - id: company-website-input
+    input: {query: "Research company website", company_website: "https://www.example.com"}
+    expected: {requires_public_search: true, requires_citations: true}

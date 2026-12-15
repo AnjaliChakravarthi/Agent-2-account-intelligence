@@ -1,0 +1,16 @@
+node_modules
+.next
+__pycache__
+*.pyc
+.venv
+.env
+.env.local
+.pytest_cache
+.ruff_cache
+next-env.d.ts
+
+# local data and build artifacts
+*.db
+*.db-journal
+*.egg-info/
+*.bak

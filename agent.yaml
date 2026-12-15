@@ -1,0 +1,42 @@
+# AlphaHelion GrowthOS — Agent 2: Account Intelligence
+name: Account Intelligence Agent
+catalogue_ref: "GrowthOS · Agent 2 · Account Intelligence"
+archetype: Orchestrator
+tagline: Researches a company using public webpages and documents, then returns an evidence-linked account intelligence report.
+autonomy: Suggest
+risk: Medium
+surface: dashboard
+success_metric:
+  description: Research claims are traceable to fetched public sources
+  target: 0.85
+knowledge:
+  enabled: false
+  top_k: 8
+tools:
+  real:
+    - name: searxng-public-search
+      transport: stdio
+      command: python
+      args: ["-m", "app.mcp_servers.searxng_server"]
+      description: Search public company webpages through the configured SearXNG instance
+  mocked: []
+governance:
+  confidence_threshold: 0.60
+  require_citation: true
+  always_escalate_topics: []
+  escalation:
+    label: Manual review required
+    note: Research gaps, conflicting sources, or unsupported claims require human verification.
+    queue: account-intelligence-review
+out_of_scope:
+  - No LLM or Ollama calls in this implementation phase
+  - No authenticated or paywalled sources
+  - No scraping of sites that prohibit access or bypassing access controls
+  - No outreach, email sending, CRM writes, or contact verification
+  - No claim is treated as verified without a source citation
+suggested_prompts:
+  - "Research Tata Consultancy Services and prepare an account intelligence report"
+  - "Find public company information, products, leadership and recent business signals for Infosys"
+  - "Research a company using its official website: https://www.example.com"
+renderers: [answer, citations, confidence, table, json]
+data_notice: Public-web research prototype. Verify important claims against original sources; no LLM-generated synthesis is used.
