@@ -10,7 +10,14 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from pypdf.errors import PyPdfError
 
 from ..config import get_settings
-from ..research_service import fetch_document
+from ..research_service import (
+    clean_snippet,
+    fetch_document,
+    is_blocked_domain,
+    is_login_or_account_title,
+    is_login_or_account_url,
+    normalize_url,
+)
 
 
 async def _mcp_search(query: str, max_results: int):
@@ -93,19 +100,43 @@ async def search_public_sources(state):
         query,
         settings.max_search_results,
     )
+    filtered = []
+    seen_urls: set[str] = set()
+    for item in results:
+        url = item.get("url") or ""
+        if not url or is_blocked_domain(url) or is_login_or_account_url(url):
+            continue
+        norm = normalize_url(url)
+        if norm in seen_urls:
+            continue
+        seen_urls.add(norm)
+        filtered.append(item)
 
-    return {"search_results": results}
+    return {"search_results": filtered}
 
 
 def fetch_sources(state):
-    docs=[]; citations=[]
+    docs=[]; citations=[]; seen_urls: set[str] = set()
     for item in state.get("search_results",[])[:5]:
+        url = item.get("url") or ""
+        if not url or is_blocked_domain(url) or is_login_or_account_url(url):
+            continue
+        norm = normalize_url(url)
+        if norm in seen_urls:
+            continue
         try:
-            doc=fetch_document(item["url"])
+            doc=fetch_document(url)
             if len(doc["text"])<80: continue
-            doc["search_snippet"]=item.get("snippet","")
+            if is_blocked_domain(doc["url"]) or is_login_or_account_url(doc["url"]) or is_login_or_account_title(doc.get("title","")):
+                continue
+            doc_norm = normalize_url(doc["url"])
+            if doc_norm in seen_urls:
+                continue
+            seen_urls.add(norm)
+            seen_urls.add(doc_norm)
+            doc["search_snippet"]=clean_snippet(item.get("snippet",""))
             docs.append(doc)
-            citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":doc["text"][:500],"url":doc["url"]})
+            citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":clean_snippet(doc["text"]),"url":doc["url"]})
         except (httpx.HTTPError, ValueError, OSError, PyPdfError) as exc:
             docs.append({"url":item.get("url"),"title":item.get("title"),"fetch_error":str(exc)[:180],"text":""})
     return {"documents":docs,"citations":citations}

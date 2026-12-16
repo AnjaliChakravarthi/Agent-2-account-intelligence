@@ -4,7 +4,7 @@ import ipaddress
 import re
 import socket
 from io import BytesIO
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -13,7 +13,70 @@ from pypdf import PdfReader
 from .config import get_settings
 
 BLOCKED_HOSTS={"localhost"}
+BLOCKED_DOMAINS = frozenset({
+    "linkedin.com",
+    "youtube.com",
+    "x.com",
+    "twitter.com",
+    "facebook.com",
+    "instagram.com",
+})
+MAX_SNIPPET_LENGTH = 500
+_TRACKING_PARAMS = frozenset({"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source"})
+_LOGIN_PATH_RE = re.compile(r"/(?:log[-_]?in|sign[-_]?in|sign[-_]?up|register|account|my-account|auth)(?:/|$)", re.IGNORECASE)
+_LOGIN_TITLE_RE = re.compile(r"\b(?:log\s*in|login|sign\s*in|sign\s*up|create\s+account|my\s+account)\b", re.IGNORECASE)
+_BOILERPLATE_RE = re.compile(
+    r"\b(?:accept\s+(?:all\s+)?cookies?|cookie\s+(?:policy|settings|preferences)|we\s+use\s+cookies|skip\s+to\s+(?:main\s+)?content|toggle\s+navigation|all\s+rights\s+reserved|privacy\s+policy|terms\s+of\s+(?:use|service))\b",
+    re.IGNORECASE,
+)
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def is_blocked_domain(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return any(host == d or host.endswith(f".{d}") for d in BLOCKED_DOMAINS)
+
+
+def is_login_or_account_url(url: str) -> bool:
+    path = urlparse(url).path or ""
+    return bool(_LOGIN_PATH_RE.search(path))
+
+
+def is_login_or_account_title(title: str) -> bool:
+    return bool(_LOGIN_TITLE_RE.search(title or ""))
+
+
+def normalize_url(url: str) -> str:
+    parsed = urlparse(url.strip())
+    query_pairs = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+        if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_PARAMS
+    ]
+    path = parsed.path.rstrip("/") or "/"
+    return urlunparse((
+        parsed.scheme.lower(),
+        parsed.netloc.lower(),
+        path,
+        parsed.params,
+        urlencode(query_pairs, doseq=True),
+        "",
+    ))
+
+
+def clean_snippet(text: str, max_length: int = MAX_SNIPPET_LENGTH) -> str:
+    cleaned = _BOILERPLATE_RE.sub(" ", text or "")
+    cleaned = re.sub(r"\s+", " ", _strip_control_chars(cleaned)).strip()
+    if len(cleaned) <= max_length:
+        return cleaned
+    window = cleaned[:max_length]
+    sentence_end = max(window.rfind(". "), window.rfind("! "), window.rfind("? "))
+    if sentence_end >= max_length // 2:
+        return window[: sentence_end + 1].strip()
+    word_end = window.rfind(" ")
+    if word_end > 0:
+        return window[:word_end].rstrip(" ,;:-")
+    return window
 
 
 def _strip_control_chars(value: str) -> str:
@@ -62,7 +125,7 @@ def fetch_document(url: str) -> dict:
             title=url.rsplit("/",1)[-1]
         else:
             soup=BeautifulSoup(response.text,"html.parser")
-            for node in soup(["script","style","nav","footer","header","noscript"]): node.decompose()
+            for node in soup(["script","style","nav","footer","header","noscript","aside","menu"]): node.decompose()
             title=(soup.title.get_text(" ",strip=True) if soup.title else url)
             text=soup.get_text(" ",strip=True)
         title = _strip_control_chars(title)

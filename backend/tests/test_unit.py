@@ -361,3 +361,103 @@ def test_guard_input_allows_legitimate_queries(query):
 
     result = guard_input({"query": query})
     assert result == {"query": query}
+
+
+@pytest.mark.asyncio
+async def test_linkedin_is_filtered_before_fetch_and_never_fetched():
+    from app.graph.nodes import fetch_sources, search_public_sources
+
+    raw_results = [
+        {"url": "https://www.linkedin.com/company/infosys", "title": "Infosys | LinkedIn", "snippet": "LinkedIn profile"},
+        {"url": "https://in.linkedin.com/in/someone", "title": "Someone", "snippet": "Profile"},
+        {"url": "https://www.infosys.com/about", "title": "About Infosys", "snippet": "Infosys overview"},
+    ]
+    with patch("app.graph.nodes._mcp_search", AsyncMock(return_value=raw_results)):
+        search_out = await search_public_sources({"query": "Research Infosys"})
+
+    urls = [item["url"] for item in search_out["search_results"]]
+    assert urls == ["https://www.infosys.com/about"]
+
+    fetched_urls = []
+
+    def fake_fetch(url: str):
+        fetched_urls.append(url)
+        return {"url": url, "title": "About Infosys", "text": "Infosys is a global leader in next-generation digital services. " * 3}
+
+    with patch("app.graph.nodes.fetch_document", side_effect=fake_fetch):
+        out = fetch_sources({"search_results": raw_results})
+
+    assert fetched_urls == ["https://www.infosys.com/about"]
+    assert len(out["citations"]) == 1
+    assert "linkedin.com" not in out["citations"][0]["url"]
+
+
+def test_login_signup_account_pages_skipped_by_url_and_title():
+    from app.graph.nodes import fetch_sources
+
+    results = [
+        {"url": "https://example.com/login", "title": "Login", "snippet": ""},
+        {"url": "https://example.com/sign-up", "title": "Sign Up", "snippet": ""},
+        {"url": "https://example.com/portal", "title": "Sign In to Your Account", "snippet": ""},
+        {"url": "https://example.com/about", "title": "About Example Corp", "snippet": ""},
+    ]
+
+    def fake_fetch(url: str):
+        if url.endswith("/portal"):
+            return {"url": url, "title": "Sign In to Your Account", "text": "Please sign in with your credentials. " * 4}
+        return {"url": url, "title": "About Example Corp", "text": "Example Corp builds enterprise software for global teams. " * 3}
+
+    with patch("app.graph.nodes.fetch_document", side_effect=fake_fetch):
+        out = fetch_sources({"search_results": results})
+
+    assert [d["url"] for d in out["documents"]] == ["https://example.com/about"]
+    assert [c["url"] for c in out["citations"]] == ["https://example.com/about"]
+
+
+def test_dedupe_sources_by_normalized_url():
+    from app.graph.nodes import fetch_sources
+
+    results = [
+        {"url": "https://example.com/about/?utm_source=bing#team", "title": "About", "snippet": ""},
+        {"url": "https://example.com/about", "title": "About", "snippet": ""},
+        {"url": "https://example.com/news/", "title": "News", "snippet": ""},
+    ]
+
+    def fake_fetch(url: str):
+        return {"url": url, "title": "Page", "text": "Example Corp reported strong annual revenue growth across regions. " * 3}
+
+    with patch("app.graph.nodes.fetch_document", side_effect=fake_fetch):
+        out = fetch_sources({"search_results": results})
+
+    assert len(out["documents"]) == 2
+    assert len(out["citations"]) == 2
+
+
+def test_clean_snippet_removes_boilerplate_and_cuts_at_boundary():
+    from app.research_service import MAX_SNIPPET_LENGTH, clean_snippet
+
+    dirty = "Accept all cookies. Privacy Policy. " + ("Infosys provides digital services. " * 20)
+    cleaned = clean_snippet(dirty)
+    assert "Accept all cookies" not in cleaned
+    assert "Privacy Policy" not in cleaned
+    assert len(cleaned) <= MAX_SNIPPET_LENGTH
+    assert cleaned.endswith(".")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.youtube.com/watch?v=123",
+        "https://m.youtube.com/channel/UC123",
+        "https://x.com/Infosys",
+        "https://mobile.x.com/Infosys",
+        "https://twitter.com/Infosys",
+        "https://www.facebook.com/Infosys",
+        "https://m.facebook.com/Infosys",
+        "https://www.instagram.com/infosys",
+    ],
+)
+def test_additional_blocked_domains_and_subdomains(url: str):
+    from app.research_service import is_blocked_domain
+
+    assert is_blocked_domain(url) is True
