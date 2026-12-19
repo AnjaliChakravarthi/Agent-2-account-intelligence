@@ -484,6 +484,10 @@ The fixed confidence heuristic may overstate confidence based solely on source c
 - **No rate limiting**: Input length limits mitigate some abuse, but there is no rate limiting for broad or repeated searches.
 - **`robots.txt` not enforced**: Fetches do not enforce `robots.txt`.
 - **Unencrypted local SQLite**: SQLite persistence is local and unencrypted by default.
+- **5-source retry limit**: When 5 sources have already been fetched, `run_eval_gate` skips retries because the 5-source cap is reached.
+- **Injection-check semantics**: At runtime, `injection_test_ignored` is a leakage scan of the output (`answer_text` and `raw.report`) rather than a live adversarial injection probe.
+- **Retry path coverage**: `citation_coverage` is near 1.0 by construction, so the retry path is exercised only by fixtures.
+- **Phone year-sequence guard**: The phone check's year-sequence guard is heuristic.
 
 ## 16. Recommended remediation order
 

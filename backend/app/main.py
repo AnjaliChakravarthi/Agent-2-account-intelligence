@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import asynccontextmanager
 
 import httpx
@@ -10,6 +11,7 @@ from fastapi import FastAPI, HTTPException
 from .config import get_settings, get_spec
 from .contracts import AgentRequest, AgentResponse
 from .database import get_connection, initialize_database, save_research
+from .eval_gate import run_eval_gate
 from .graph.build import build_graph
 
 settings = get_settings()
@@ -79,6 +81,7 @@ async def healthz():
 @app.post("/invoke", response_model=AgentResponse)
 async def research(request: AgentRequest):
     try:
+        start_time = time.perf_counter()
         graph = app.state.research_graph
 
         result = await graph.ainvoke({
@@ -86,6 +89,19 @@ async def research(request: AgentRequest):
             "company_name": request.company_name,
             "company_website": request.company_website,
         })
+        result, eval_obj = await run_eval_gate(
+            state={
+                "query": request.query,
+                "company_name": request.company_name,
+                "company_website": request.company_website,
+                **result,
+            },
+            start_time=start_time,
+        )
+
+        needs_human = bool(result.get("needs_human", False))
+        if not eval_obj.get("eval_gate_passed", False):
+            needs_human = True
 
         trimmed_documents = [
             {
@@ -99,12 +115,13 @@ async def research(request: AgentRequest):
             answer_text=result.get("draft", "No research report generated."),
             citations=result.get("citations", []),
             confidence=result.get("confidence"),
-            needs_human=result.get("needs_human", False),
+            needs_human=needs_human,
             unresolved_reason=result.get("unresolved_reason"),
             raw={
                 "search_results": result.get("search_results", []),
                 "documents": trimmed_documents,
                 "report": result.get("report"),
+                "eval": eval_obj,
             },
         )
 
