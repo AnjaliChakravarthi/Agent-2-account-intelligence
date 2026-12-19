@@ -10,6 +10,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from pypdf.errors import PyPdfError
 
 from ..config import get_settings
+from ..report_schema import build_eight_section_report, extract_company_name, format_report_text
 from ..research_service import (
     clean_snippet,
     fetch_document,
@@ -91,7 +92,8 @@ def guard_input(state):
 
 async def search_public_sources(state):
     settings = get_settings()
-    query = state.get("company_name") or state["query"]
+    company = extract_company_name(state["query"], state.get("company_name"))
+    query = f"{company} company overview products leadership technology"
 
     if state.get("company_website"):
         query += " " + state["company_website"]
@@ -116,10 +118,17 @@ async def search_public_sources(state):
 
 
 def fetch_sources(state):
-    docs=[]; citations=[]; seen_urls: set[str] = set()
-    for item in state.get("search_results",[])[:5]:
+    from urllib.parse import urlparse
+
+    docs=[]; citations=[]; seen_urls: set[str] = set(); domain_counts: dict[str, int] = {}
+    for item in state.get("search_results", []):
+        if len(citations) >= 5:
+            break
         url = item.get("url") or ""
         if not url or is_blocked_domain(url) or is_login_or_account_url(url):
+            continue
+        host = (urlparse(url).hostname or "").lower()
+        if domain_counts.get(host, 0) >= 2:
             continue
         norm = normalize_url(url)
         if norm in seen_urls:
@@ -129,11 +138,15 @@ def fetch_sources(state):
             if len(doc["text"])<80: continue
             if is_blocked_domain(doc["url"]) or is_login_or_account_url(doc["url"]) or is_login_or_account_title(doc.get("title","")):
                 continue
+            doc_host = (urlparse(doc["url"]).hostname or "").lower()
+            if domain_counts.get(doc_host, 0) >= 2:
+                continue
             doc_norm = normalize_url(doc["url"])
             if doc_norm in seen_urls:
                 continue
             seen_urls.add(norm)
             seen_urls.add(doc_norm)
+            domain_counts[doc_host] = domain_counts.get(doc_host, 0) + 1
             doc["search_snippet"]=clean_snippet(item.get("snippet",""))
             docs.append(doc)
             citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":clean_snippet(doc["text"]),"url":doc["url"]})
@@ -143,12 +156,28 @@ def fetch_sources(state):
 
 def compile_report(state):
     docs=[d for d in state.get("documents",[]) if d.get("text")]
+    report = build_eight_section_report(
+        query=state["query"],
+        company_name=state.get("company_name"),
+        documents=docs,
+        citations=state.get("citations", []),
+    )
+    draft = format_report_text(report)
     if not docs:
-        return {"draft":"No source documents could be fetched. Check that SearXNG is running, the source URLs are publicly accessible, and the network permits the requests.","confidence":0.0,"needs_human":True,"unresolved_reason":"No usable public source documents were retrieved."}
-    lines=[f"Account intelligence research for: {state.get('company_name') or state['query']}","","Research method: public-web search, webpage/PDF retrieval and extractive evidence review. No LLM synthesis was used.","","Sources reviewed:"]
-    for i,d in enumerate(docs,1):
-        excerpt=d["text"][:850]
-        lines += [f"{i}. {d['title']}",f"   URL: {d['url']}",f"   Extracted content: {excerpt}",""]
-    lines += ["Important: The extracts below are source content, not independently verified facts. Validate dates, leadership, financials and business claims against the original pages before using this report."]
-    confidence=min(0.85,0.35+0.1*len(docs))
-    return {"draft":"\n".join(lines),"confidence":confidence,"needs_human":len(docs)<3,"unresolved_reason":"Fewer than three usable sources; human review recommended." if len(docs)<3 else None}
+        return {
+            "draft": draft,
+            "confidence": 0.0,
+            "needs_human": True,
+            "unresolved_reason": "No usable public source documents were retrieved.",
+            "report": report,
+        }
+    unresolved = None
+    if report["needs_human"]:
+        unresolved = "Low confidence, fewer than 3 sections with evidence, or ambiguous company name; human review recommended."
+    return {
+        "draft": draft,
+        "confidence": report["overall_confidence"],
+        "needs_human": report["needs_human"],
+        "unresolved_reason": unresolved,
+        "report": report,
+    }

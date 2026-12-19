@@ -39,4 +39,35 @@ suggested_prompts:
   - "Find public company information, products, leadership and recent business signals for Infosys"
   - "Research a company using its official website: https://www.example.com"
 renderers: [answer, citations, confidence, table, json]
+response_contract:
+  format: 8-section-account-intelligence-report
+  sections:
+    - id: executive_summary
+      number: 1
+      title: Executive summary
+    - id: business_overview
+      number: 2
+      title: Business overview
+    - id: industry_positioning
+      number: 3
+      title: Industry positioning
+    - id: technology_assessment
+      number: 4
+      title: Technology assessment
+    - id: opportunities
+      number: 5
+      title: Opportunities
+    - id: recommended_solutions
+      number: 6
+      title: Recommended solutions
+      placeholder: true
+    - id: decision_makers
+      number: 7
+      title: Decision-makers
+      contactability: unknown
+    - id: engagement_strategy
+      number: 8
+      title: Engagement strategy
+  claim_provenance: [sourced, inferred]
+  eval_fields: [overall_confidence, sections_with_evidence, needs_human]
 data_notice: Public-web research prototype. Verify important claims against original sources; no LLM-generated synthesis is used.

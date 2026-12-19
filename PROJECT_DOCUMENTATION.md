@@ -547,3 +547,22 @@ The backend syntax blocker is resolved and the `/invoke` integration contract is
 - **2026-12-15**: Updated evals (`cases.yaml` offline) and expanded backend tests (26 passing)
 - **2026-12-15**: Added bounded redirect loop (max 3 hops, every hop validated), control-character stripping (keeping `\n` and `\t`), and raw payload trimming (`text_length` instead of full text in `raw.documents`)
 - **2026-12-15**: Extended `guard_input` patterns; live-verified `/health` against SearXNG; ran live smoke test (Infosys: 5 citations at 0.85 confidence; vague query: 0.55 and `needs_human` true; injection query blocked); clarified relative `DATABASE_PATH` resolution from `agent-template/`
+
+
+## Phase B: 8-Section Report Schema & Confidence Formula
+
+### Confidence Formula
+- **No evidence** (`"Not found in public sources"`) or **placeholder** (Section 6): `confidence = 0.0`
+- **Otherwise:**
+  `confidence = company_match * (0.35 * domain_score + 0.40 * section_term_score + 0.25 * length_score)`
+  - `company_match`: `1` if the company name appears (case-insensitive, word boundaries) in the page title or extracted text of that section (never URL/host alone); else `0`.
+  - `domain_score = min(distinct_domains / 3, 1.0)`
+  - `section_term_score = matched_section_keywords / total_section_keywords` (constant per-section keyword list)
+  - `length_score = min(non_boilerplate_chars / 600, 1.0)` (only non-boilerplate characters in sentences assigned to that section)
+- **Order of operations & caps:** compute weighted score, apply caps (`distinct_domains == 1` -> max `0.60`; all claims `"inferred"` -> max `0.50`), then round to 2 decimal places.
+- **Overall confidence & `needs_human`:**
+  - `sections_with_evidence`: count of sections (out of 8) that are neither placeholders nor `"Not found in public sources"`.
+  - `overall_confidence`: mean of `confidence` across sections with evidence (`0.0` if `sections_with_evidence == 0`).
+  - `needs_human = true` if `overall_confidence < 0.50` or `sections_with_evidence < 3`.
+- **Known limitation (name ambiguity, no entity resolution):** if the company name is 3 characters or fewer, or is in `COMMON_AMBIGUOUS_WORDS`, `overall_confidence` is capped at `0.50` and `needs_human` is set to `true`.
+- **Stat-blob filter**: Sentences containing 4 or more numeric/stat tokens (`\b\d+(?:[.,]\d+)?[KMBkmb+%]*\b`) are dropped as hero/stat-blob text.

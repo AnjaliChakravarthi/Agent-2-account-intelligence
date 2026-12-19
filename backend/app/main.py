@@ -104,6 +104,7 @@ async def research(request: AgentRequest):
             raw={
                 "search_results": result.get("search_results", []),
                 "documents": trimmed_documents,
+                "report": result.get("report"),
             },
         )
 

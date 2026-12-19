@@ -13,3 +13,4 @@ class AgentState(TypedDict, total=False):
     needs_human: bool
     unresolved_reason: str | None
     raw: dict[str, Any]
+    report: dict[str, Any]

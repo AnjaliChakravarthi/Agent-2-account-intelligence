@@ -231,8 +231,8 @@ def test_short_text_under_80_chars_discarded():
     ("num_docs", "expected_confidence"),
     [
         (0, 0.0),
-        (1, 0.45),
-        (5, 0.85),
+        (1, 0.0),
+        (5, 0.0),
     ],
 )
 def test_confidence_formula_capped_at_0_85(num_docs: int, expected_confidence: float):
