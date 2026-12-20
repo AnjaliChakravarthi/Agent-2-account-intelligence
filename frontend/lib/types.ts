@@ -24,6 +24,57 @@ export interface AgentConfig {
 
 export interface Citation { doc_id: string; section?: string; snippet?: string; url?: string; }
 
+export type ReportSectionStatus = "found" | "not_found" | "placeholder";
+export type ClaimProvenance = "sourced" | "inferred";
+
+export interface ReportClaim {
+  text: string;
+  provenance: ClaimProvenance;
+  citation_ids: string[];
+}
+
+export interface ReportSection {
+  id: string;
+  number: number;
+  title: string;
+  status: ReportSectionStatus;
+  summary: string;
+  claims: ReportClaim[];
+  confidence: number;
+  contactability?: string;
+}
+
+export interface AccountReport {
+  company_name: string;
+  sections: ReportSection[];
+  overall_confidence: number;
+  sections_with_evidence: number;
+  needs_human: boolean;
+  ambiguous_name_guard?: boolean;
+  sourced_count?: number;
+  inferred_count?: number;
+  not_found_sections?: string[];
+}
+
+export interface EvalGateResult {
+  citation_coverage: number | null;
+  hallucination_flags: string[];
+  pii_filter_passed: boolean;
+  injection_test_ignored: boolean;
+  generation_seconds: number;
+  citation_coverage_passed: boolean;
+  latency_passed: boolean;
+  eval_gate_passed: boolean;
+  gate_failure_reasons: string[];
+  retries_used: number;
+}
+
+export interface AgentRawPayload {
+  report?: AccountReport;
+  eval?: EvalGateResult;
+  [key: string]: unknown;
+}
+
 /** The standard agent response envelope. Every programme agent returns this. */
 export interface AgentResponse {
   answer_text: string;
@@ -34,7 +85,7 @@ export interface AgentResponse {
   unresolved_reason?: string;
   table?: { columns: string[]; rows: (string | number)[][] };
   trace_id?: string;
-  raw?: unknown;
+  raw?: AgentRawPayload | unknown;
 }
 
 export interface Turn { id: string; role: "user" | "agent"; text?: string; response?: AgentResponse; }

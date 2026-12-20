@@ -3,10 +3,12 @@
 import { useState } from "react";
 import cfg from "@/agent.config";
 import { callAgent } from "@/lib/api";
-import type { AgentResponse } from "@/lib/types";
+import type { AgentRawPayload, AgentResponse } from "@/lib/types";
+import AccountReportView from "./renderers/AccountReportView";
 import AnswerBlock from "./renderers/AnswerBlock";
 import Citations from "./renderers/Citations";
 import Confidence from "./renderers/Confidence";
+import EvalGatePanel from "./renderers/EvalGatePanel";
 import ResultTable from "./renderers/ResultTable";
 import RawJson from "./renderers/RawJson";
 import EscalationNotice from "./EscalationNotice";
@@ -58,19 +60,29 @@ export default function DashboardSurface() {
         <p className="rounded-lg border border-red-200 bg-[var(--color-stop-bg)] p-3 text-xs text-[var(--color-stop)]">{error}</p>
       )}
 
-      {result && (
-        <div className="rounded-xl border border-ink-200 bg-white p-5">
-          <p className="font-mono text-[10px] tracking-widest text-ink-400">RESULT</p>
-          <div className="mt-3">
-            {show("answer") && <AnswerBlock text={result.answer_text} />}
-            {result.needs_human && <EscalationNotice reason={result.unresolved_reason} />}
-            {show("table") && <ResultTable data={result.table} />}
-            {show("citations") && <Citations items={result.citations} />}
-            {show("confidence") && <Confidence value={result.confidence} />}
-            {show("json") && <RawJson data={result.raw} />}
+      {result && (() => {
+        const raw = (result.raw && typeof result.raw === "object" ? result.raw : null) as AgentRawPayload | null;
+        const report = raw?.report ?? null;
+        const evalResult = raw?.eval ?? null;
+        return (
+          <div className="rounded-xl border border-ink-200 bg-white p-5">
+            <p className="font-mono text-[10px] tracking-widest text-ink-400">RESULT</p>
+            <div className="mt-3">
+              {result.needs_human && <EscalationNotice reason={result.unresolved_reason} />}
+              {report ? (
+                <AccountReportView report={report} citations={result.citations} isMock={cfg.api.mock} />
+              ) : (
+                show("answer") && <AnswerBlock text={result.answer_text} />
+              )}
+              <EvalGatePanel evalResult={evalResult} />
+              {show("table") && <ResultTable data={result.table} />}
+              {show("citations") && <Citations items={result.citations} />}
+              {show("confidence") && <Confidence value={result.confidence} />}
+              {show("json") && <RawJson data={result.raw} />}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

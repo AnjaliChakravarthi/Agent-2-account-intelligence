@@ -488,6 +488,7 @@ The fixed confidence heuristic may overstate confidence based solely on source c
 - **Injection-check semantics**: At runtime, `injection_test_ignored` is a leakage scan of the output (`answer_text` and `raw.report`) rather than a live adversarial injection probe.
 - **Retry path coverage**: `citation_coverage` is near 1.0 by construction, so the retry path is exercised only by fixtures.
 - **Phone year-sequence guard**: The phone check's year-sequence guard is heuristic.
+- **Frontend linting**: No ESLint config exists in `frontend/`, so `next lint` is not run.
 
 ## 16. Recommended remediation order
 
