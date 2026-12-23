@@ -70,11 +70,16 @@ export default function DashboardSurface() {
             <div className="mt-3">
               {result.needs_human && <EscalationNotice reason={result.unresolved_reason} />}
               {report ? (
-                <AccountReportView report={report} citations={result.citations} isMock={cfg.api.mock} />
+                <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+                  <AccountReportView report={report} citations={result.citations} isMock={cfg.api.mock} />
+                  <EvalGatePanel evalResult={evalResult} />
+                </div>
               ) : (
-                show("answer") && <AnswerBlock text={result.answer_text} />
+                <>
+                  {show("answer") && <AnswerBlock text={result.answer_text} />}
+                  <EvalGatePanel evalResult={evalResult} />
+                </>
               )}
-              <EvalGatePanel evalResult={evalResult} />
               {show("table") && <ResultTable data={result.table} />}
               {show("citations") && <Citations items={result.citations} />}
               {show("confidence") && <Confidence value={result.confidence} />}

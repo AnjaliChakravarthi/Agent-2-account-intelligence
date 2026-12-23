@@ -1,18 +1,12 @@
 import type { EvalGateResult } from "@/lib/types";
 
-function CheckRow({ label, passed }: { label: string; passed: boolean }) {
+function ChecklistRow({ label, passed }: { label: string; passed: boolean }) {
   return (
-    <div className="flex items-center justify-between rounded-lg border border-ink-100 bg-ink-50/40 px-3 py-2 text-xs">
-      <span className="text-ink-700">{label}</span>
-      <span
-        className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-          passed
-            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-            : "bg-[var(--color-stop-bg)] text-[var(--color-stop)] border border-red-200"
-        }`}
-      >
-        {passed ? "PASS" : "FAIL"}
+    <div className="flex items-start gap-2 text-xs">
+      <span className={passed ? "font-bold text-emerald-600" : "font-bold text-[var(--color-stop)]"}>
+        {passed ? "✓" : "✗"}
       </span>
+      <span className="text-ink-700">{label}</span>
     </div>
   );
 }
@@ -26,14 +20,14 @@ export default function EvalGatePanel({ evalResult }: { evalResult?: EvalGateRes
   const coverageDisplay =
     evalResult.citation_coverage === null || evalResult.citation_coverage === undefined
       ? "N/A (no claims)"
-      : `${(evalResult.citation_coverage * 100).toFixed(0)}% (${evalResult.citation_coverage.toFixed(2)})`;
+      : `${(evalResult.citation_coverage * 100).toFixed(0)}%`;
 
   return (
-    <div className="mt-4 rounded-lg border border-ink-200 bg-white p-4">
+    <div className="rounded-lg border border-ink-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-mono text-[10px] tracking-widest text-ink-400">EVAL GATE</p>
+        <h3 className="text-sm font-semibold text-ink-900">Eval gate (automatic)</h3>
         <span
-          className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+          className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
             passed
               ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
               : "border border-red-200 bg-[var(--color-stop-bg)] text-[var(--color-stop)]"
@@ -50,30 +44,36 @@ export default function EvalGatePanel({ evalResult }: { evalResult?: EvalGateRes
         </div>
       )}
 
-      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <CheckRow label="Citation coverage" passed={Boolean(evalResult.citation_coverage_passed)} />
-        <CheckRow label="PII filter" passed={Boolean(evalResult.pii_filter_passed)} />
-        <CheckRow label="Prompt injection ignored" passed={Boolean(evalResult.injection_test_ignored)} />
-        <CheckRow label="Latency" passed={Boolean(evalResult.latency_passed)} />
+      <div className="mt-3 space-y-2">
+        <ChecklistRow
+          label={`Citation coverage: ${coverageDisplay}`}
+          passed={Boolean(evalResult.citation_coverage_passed)}
+        />
+        <ChecklistRow
+          label={`Hallucination flags: ${flags.length > 0 ? flags.join(", ") : "none"}`}
+          passed={flags.length === 0}
+        />
+        <ChecklistRow
+          label={`PII filter ${evalResult.pii_filter_passed ? "passed" : "failed"}`}
+          passed={Boolean(evalResult.pii_filter_passed)}
+        />
+        <ChecklistRow
+          label="Prompt-injection ignored"
+          passed={Boolean(evalResult.injection_test_ignored)}
+        />
+        <ChecklistRow
+          label={`Generated in ${evalResult.generation_seconds ?? 0} s (target < 90 s)`}
+          passed={Boolean(evalResult.latency_passed)}
+        />
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-        <div className="rounded border border-ink-100 p-2">
-          <p className="font-mono text-[10px] text-ink-400">COVERAGE</p>
-          <p className="mt-0.5 font-mono text-ink-800">{coverageDisplay}</p>
-        </div>
-        <div className="rounded border border-ink-100 p-2">
-          <p className="font-mono text-[10px] text-ink-400">LATENCY</p>
-          <p className="mt-0.5 font-mono text-ink-800">{evalResult.generation_seconds ?? 0}s</p>
-        </div>
-        <div className="rounded border border-ink-100 p-2">
-          <p className="font-mono text-[10px] text-ink-400">RETRIES</p>
-          <p className="mt-0.5 font-mono text-ink-800">{evalResult.retries_used ?? 0}</p>
-        </div>
-        <div className="rounded border border-ink-100 p-2">
-          <p className="font-mono text-[10px] text-ink-400">HALLUCINATION FLAGS</p>
-          <p className="mt-0.5 font-mono text-ink-800">{flags.length > 0 ? flags.join(", ") : "none"}</p>
-        </div>
+      <div className="mt-3 flex items-center justify-between border-t border-ink-100 pt-2.5 text-xs text-ink-500">
+        <span>Retries used</span>
+        <span className="font-mono font-medium text-ink-800">{evalResult.retries_used ?? 0}</span>
+      </div>
+
+      <div className="mt-3 rounded-lg border border-ah-200 bg-ah-50/70 p-2.5 text-[11px] leading-relaxed text-ah-800">
+        Retries broaden the search if coverage is under 80% (max 2); skipped when 5 sources are already used.
       </div>
     </div>
   );
