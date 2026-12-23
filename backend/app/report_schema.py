@@ -72,7 +72,8 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _PROMO_CONSENT_RE = re.compile(
     r"(?i)(?:"
     r"\b(?:read\s+the\s+story|learn\s+more|know\s+more|subscribe\s+now|sign\s+up\s+for|introducing|discover|our\s+new)\b"
-    r"|\b(?:ai-enabled\s+chatbot|stored\s+for\s+a\s+period\s+of|cookie\s+consent|privacy\s+notice)\b"
+    r"|\b(?:ai-enabled\s+chatbot|stored\s+for\s+a\s+period\s+of\s+60\s+days|stored\s+for\s+a\s+period\s+of|cookie\s+consent|privacy\s+notice)\b"
+    r"|\b(?:skip\s+to\s+footer|chat\s+new\s+chat\s+recent|ask\s+leon|special\s+characters\s+are\s+not\s+allowed|maximum\s+length:\s*\d+\s+characters)\b"
     r"|\b(?:best\s+enterprise\s+ceo\s+of\s+the\s+year|fourth-highest\s+civilian\s+award)\b"
     r")"
 )
@@ -89,6 +90,61 @@ def _is_stat_blob(sentence: str) -> bool:
     return len(stat_tokens) >= 4
 
 
+_SENTENCE_VERB_RE = re.compile(
+    r"(?i)\b(?:is|are|was|were|has|have|had|provides?|offers?|builds?|serves?|operates?|announced|founded|headquartered|continues?|drives?|enables?|delivers?|helps?|supports?|creates?|develops?|manages?|leads?|focuses?|transitions?|takes?)\b"
+)
+
+_DECISION_MAKER_ROLE_RE = re.compile(
+    r"(?i)\b(?:ceo|cfo|cto|coo|chief|director|president|founder|co-founder|chairman|managing\s+director|vp|vice\s+president)\b"
+)
+_DECISION_MAKER_AWARD_RE = re.compile(
+    r"(?i)(?:ernst\s*(?:&|and)\s*young|entrepreneur\s+of\s+the\s+year|\baward(?:ed|s)?\b|\bhonored\b|\bwinner\b)"
+)
+_DECISION_MAKER_EXCLUDED_WORDS = {
+    "ceo", "cfo", "cto", "coo", "chief", "director", "president",
+    "founder", "chairman", "managing", "vice", "corp", "ltd", "inc", "limited",
+}
+
+
+def _starts_with_lowercase_fragment(sentence: str) -> bool:
+    s = (sentence or "").lstrip()
+    m = re.match(r"([A-Za-z]+)", s)
+    if not m:
+        return False
+    first_word = m.group(1)
+    if not first_word[0].islower():
+        return False
+    return not any(c.isupper() for c in first_word[1:])
+
+
+def _is_valid_decision_maker_sentence(sentence: str, company_name: str) -> bool:
+    s = (sentence or "").strip()
+    if not s:
+        return False
+    if "--" in s:
+        return False
+    if re.search(r"\b(?:19|20)\d{2}\b", s):
+        return False
+    if re.search(r"\$\s*\d|\b\d+(?:\.\d+)?[MKmk]\b", s):
+        return False
+    if re.search(r"\b(?:Mr|Ms|Dr)\.\s*$", s):
+        return False
+    if s.count("N/A") >= 2 or re.search(r"(?:\b[A-Za-z]+\s*:\s*(?:N/A|[\d.%]+)\s*;){2,}", s):
+        return False
+    if _DECISION_MAKER_AWARD_RE.search(s):
+        return False
+    if not _DECISION_MAKER_ROLE_RE.search(s):
+        return False
+    company_tokens = {t.lower() for t in re.findall(r"[A-Za-z]+", company_name or "")}
+    for match in re.finditer(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,2})\b", s):
+        words = match.group(1).split()
+        lowered = [w.lower() for w in words]
+        if any(w in _DECISION_MAKER_EXCLUDED_WORDS or w in company_tokens for w in lowered):
+            continue
+        return True
+    return False
+
+
 def _is_nav_boilerplate(sentence: str) -> bool:
     s = (sentence or "").strip()
     if len(s) > 300 and not re.search(r"[.!?]", s):
@@ -97,6 +153,8 @@ def _is_nav_boilerplate(sentence: str) -> bool:
     if len(words) >= 6:
         title_case = sum(1 for w in words if w[0].isupper() and w[1:].islower())
         if title_case / len(words) >= 0.70 and (not re.search(r"[.!?]$", s) or len(words) >= 12):
+            return True
+        if len(words) >= 8 and title_case / len(words) >= 0.65 and not _SENTENCE_VERB_RE.search(s):
             return True
     return False
 
@@ -115,6 +173,10 @@ def sanitize_source_text(text: str, *, check_nav: bool = True) -> str:
         cleaned = _EMAIL_RE.sub("[REDACTED_EMAIL]", sentence)
         cleaned = _PHONE_RE.sub("[REDACTED_PHONE]", cleaned)
         cleaned = clean_snippet(cleaned, max_length=600)
+        if re.match(r"(?i)^read\s+more\b", cleaned):
+            cleaned = re.sub(r"(?i)^read\s+more\b[\s:,-]*", "", cleaned).strip()
+            if len(cleaned.split()) < 6:
+                continue
         if cleaned:
             safe_sentences.append(cleaned)
     return " ".join(safe_sentences)
@@ -305,6 +367,10 @@ def build_eight_section_report(
 
         for doc in usable_docs:
             for sent in doc["sentences"]:
+                if _starts_with_lowercase_fragment(sent):
+                    continue
+                if sec_id == "decision_makers" and not _is_valid_decision_maker_sentence(sent, target_company):
+                    continue
                 sent_lower = sent.lower()
                 if any(re.search(rf"\b{re.escape(kw)}\b", sent_lower) for kw in keywords):
                     matched_claims.append({

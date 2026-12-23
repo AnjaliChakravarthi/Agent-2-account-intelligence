@@ -10,7 +10,12 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from pypdf.errors import PyPdfError
 
 from ..config import get_settings
-from ..report_schema import build_eight_section_report, extract_company_name, format_report_text
+from ..report_schema import (
+    build_eight_section_report,
+    extract_company_name,
+    format_report_text,
+    sanitize_source_text,
+)
 from ..research_service import (
     clean_snippet,
     fetch_document,
@@ -149,7 +154,7 @@ def fetch_sources(state):
             domain_counts[doc_host] = domain_counts.get(doc_host, 0) + 1
             doc["search_snippet"]=clean_snippet(item.get("snippet",""))
             docs.append(doc)
-            citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":clean_snippet(doc["text"]),"url":doc["url"]})
+            citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":clean_snippet(sanitize_source_text(doc["text"], check_nav=True)),"url":doc["url"]})
         except (httpx.HTTPError, ValueError, OSError, PyPdfError) as exc:
             docs.append({"url":item.get("url"),"title":item.get("title"),"fetch_error":str(exc)[:180],"text":""})
     return {"documents":docs,"citations":citations}

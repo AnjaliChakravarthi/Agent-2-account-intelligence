@@ -406,3 +406,167 @@ def test_introducing_discover_our_new_promo_filtered():
     assert "Introducing Zoho Influence" not in all_text
     assert "Discover how Zoho" not in all_text
     assert "Shailesh Kumar Davey takes over as CEO" in all_text
+
+
+def test_page_chrome_and_chatbot_notice_filtered():
+    from app.eval_gate import compute_eval
+    from app.report_schema import sanitize_source_text
+    from app.research_service import clean_snippet
+
+    raw_text = (
+        "Skip to footer Chat New Chat Recent Ask Leon Close Special characters are not allowed. "
+        "Maximum length: 1000 characters. "
+        "This is an AI-enabled chatbot and conversations are stored for a period of 60 days. "
+        "Infosys provides enterprise cloud and digital transformation services globally."
+    )
+    docs = [{"url": "https://www.infosys.com/about", "title": "About Infosys", "text": raw_text}]
+    sanitized_snippet = clean_snippet(sanitize_source_text(raw_text, check_nav=True))
+    cits = [{"doc_id": "SRC-001", "url": docs[0]["url"], "snippet": sanitized_snippet}]
+    report = build_eight_section_report(
+        query="Research Infosys",
+        company_name="Infosys",
+        documents=docs,
+        citations=cits,
+    )
+    all_text = " ".join(c["text"] for s in report["sections"] for c in s["claims"])
+    assert "Skip to footer" not in all_text
+    assert "Ask Leon" not in all_text
+    assert "Maximum length: 1000 characters" not in all_text
+    assert "AI-enabled chatbot" not in all_text
+    assert "AI-enabled chatbot" not in sanitized_snippet
+    assert "Infosys provides enterprise cloud" in all_text
+
+    ev_sanitized = compute_eval(
+        report=report,
+        answer_text="",
+        query="Research Infosys",
+        citations=cits,
+        documents=docs,
+        generation_seconds=0.1,
+    )
+    ev_raw = compute_eval(
+        report=report,
+        answer_text="",
+        query="Research Infosys",
+        citations=[{"doc_id": "SRC-001", "url": docs[0]["url"], "snippet": raw_text}],
+        documents=docs,
+        generation_seconds=0.1,
+    )
+    assert ev_sanitized["citation_coverage"] == ev_raw["citation_coverage"]
+    assert ev_sanitized["hallucination_flags"] == ev_raw["hallucination_flags"]
+
+
+def test_product_menu_run_filtered_and_real_sentence_kept():
+    docs = [
+        {
+            "url": "https://www.infosys.com/services",
+            "title": "Infosys Services",
+            "text": (
+                "Products & Platforms Humanizing E-Commerce with Infosys Equinox Read More Platforms Driving digital transformation. "
+                "Infosys provides enterprise cloud and digital transformation services globally."
+            ),
+        }
+    ]
+    report = build_eight_section_report(
+        query="Research Infosys",
+        company_name="Infosys",
+        documents=docs,
+        citations=[{"doc_id": "SRC-001", "url": docs[0]["url"]}],
+    )
+    all_text = " ".join(c["text"] for s in report["sections"] for c in s["claims"])
+    assert "Humanizing E-Commerce with Infosys Equinox" not in all_text
+    assert "Infosys provides enterprise cloud and digital transformation services globally." in all_text
+
+
+def test_decision_makers_filters_table_and_award_keeps_named_exec():
+    docs = [
+        {
+            "url": "https://www.zoho.com/leadership",
+            "title": "Zoho Leadership",
+            "text": (
+                "The pillar scores are Audit: N/A; Board: N/A; Shareholder: N/A; Compensation: N/A for CEO review. "
+                "The CEO won the Ernst & Young Entrepreneur of the Year award in 2024. "
+                "Sridhar Vembu transitions to Chief Scientist to focus on R&D, while Shailesh Kumar Davey takes over as CEO of Zoho Corp."
+            ),
+        }
+    ]
+    report = build_eight_section_report(
+        query="Research Zoho",
+        company_name="Zoho",
+        documents=docs,
+        citations=[{"doc_id": "SRC-001", "url": docs[0]["url"]}],
+    )
+    sec7 = next(s for s in report["sections"] if s["id"] == "decision_makers")
+    sec7_text = " ".join(c["text"] for c in sec7["claims"])
+    assert "Audit: N/A" not in sec7_text
+    assert "Ernst & Young" not in sec7_text
+    assert "Shailesh Kumar Davey takes over as CEO" in sec7_text
+
+
+def test_lowercase_fragment_dropped_but_internal_caps_kept():
+    docs = [
+        {
+            "url": "https://www.example.com/company",
+            "title": "Company Overview",
+            "text": (
+                "was founded in 1981 and headquartered in Bangalore, India. "
+                "iPhone and eBay are major digital platforms for enterprise commerce."
+            ),
+        }
+    ]
+    report = build_eight_section_report(
+        query="Research Example",
+        company_name="Example",
+        documents=docs,
+        citations=[{"doc_id": "SRC-001", "url": docs[0]["url"]}],
+    )
+    all_text = " ".join(c["text"] for s in report["sections"] for c in s["claims"])
+    assert "was founded in 1981" not in all_text
+    assert "iPhone and eBay are major digital platforms" in all_text
+
+
+def test_decision_makers_drops_table_row_artifacts():
+    docs = [
+        {
+            "url": "https://www.example.com/leadership",
+            "title": "Leadership",
+            "text": (
+                "Salil Satish Parekh MD, CEO & Director 8.76M -- 1964 Ms. "
+                "Roelof Botha Lead Independent Director $372,928 Mr. "
+                "Sridhar Vembu transitions to Chief Scientist to focus on R&D, while Shailesh Kumar Davey takes over as CEO of Zoho Corp."
+            ),
+        }
+    ]
+    report = build_eight_section_report(
+        query="Research Zoho",
+        company_name="Zoho",
+        documents=docs,
+        citations=[{"doc_id": "SRC-001", "url": docs[0]["url"]}],
+    )
+    sec7 = next(s for s in report["sections"] if s["id"] == "decision_makers")
+    sec7_text = " ".join(c["text"] for c in sec7["claims"])
+    assert "Salil Satish Parekh" not in sec7_text
+    assert "Roelof Botha" not in sec7_text
+    assert "Shailesh Kumar Davey takes over as CEO" in sec7_text
+
+
+def test_strip_leading_read_more_keeps_remainder_or_drops_short():
+    docs = [
+        {
+            "url": "https://www.infosys.com/about",
+            "title": "About Infosys",
+            "text": (
+                "Read More Now. "
+                "Read More About Us History Established in 1981, Infosys is a NYSE listed global consulting and IT services company."
+            ),
+        }
+    ]
+    report = build_eight_section_report(
+        query="Research Infosys",
+        company_name="Infosys",
+        documents=docs,
+        citations=[{"doc_id": "SRC-001", "url": docs[0]["url"]}],
+    )
+    all_text = " ".join(c["text"] for s in report["sections"] for c in s["claims"])
+    assert "Read More" not in all_text
+    assert "About Us History Established in 1981, Infosys is a NYSE listed global consulting and IT services company." in all_text
