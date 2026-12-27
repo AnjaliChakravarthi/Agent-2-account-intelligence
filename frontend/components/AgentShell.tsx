@@ -15,9 +15,9 @@ function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone
   );
 }
 
-export default function AgentShell({ children }: { children: React.ReactNode }) {
+export default function AgentShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-5">
+    <div className={`mx-auto flex min-h-dvh w-full flex-col px-5 ${wide ? "max-w-6xl" : "max-w-3xl"}`}>
       <header className="flex flex-col gap-3 border-b border-ink-200 py-5">
         <div className="flex items-center gap-3">
           <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-linear-to-br from-ah-400 to-ah-600 text-sm font-bold text-white">

@@ -2,7 +2,7 @@ import type { EvalGateResult } from "@/lib/types";
 
 function ChecklistRow({ label, passed }: { label: string; passed: boolean }) {
   return (
-    <div className="flex items-start gap-2 text-xs">
+    <div className="flex items-start gap-2 rounded-md border border-ink-200 px-2.5 py-1.5 text-xs">
       <span className={passed ? "font-bold text-emerald-600" : "font-bold text-[var(--color-stop)]"}>
         {passed ? "✓" : "✗"}
       </span>
@@ -27,7 +27,7 @@ export default function EvalGatePanel({ evalResult }: { evalResult?: EvalGateRes
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-ink-900">Eval gate (automatic)</h3>
         <span
-          className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+          className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
             passed
               ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
               : "border border-red-200 bg-[var(--color-stop-bg)] text-[var(--color-stop)]"

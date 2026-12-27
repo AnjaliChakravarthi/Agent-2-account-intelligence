@@ -12,7 +12,7 @@ function normalizeCitationIds(rawIds: unknown): string[] {
   return [];
 }
 
-function confidenceBarColor(conf: number, status?: string): string {
+export function confidenceBarColor(conf: number, status?: string): string {
   if (status === "placeholder" || conf <= 0) return "bg-ink-300";
   if (conf >= 0.6) return "bg-emerald-600";
   if (conf >= 0.4) return "bg-amber-500";
@@ -54,7 +54,7 @@ function ClaimSegment({ claim, citationSet }: { claim: ReportClaim; citationSet:
       <span
         className={
           isInferred
-            ? "rounded bg-amber-100/80 px-1 py-0.5 text-ink-900"
+            ? "rounded bg-amber-100/80 px-1 py-0.5 text-amber-900"
             : "text-ink-700"
         }
       >
@@ -66,7 +66,7 @@ function ClaimSegment({ claim, citationSet }: { claim: ReportClaim; citationSet:
           <a
             key={cid}
             href={`#citation-${encodeURIComponent(cid)}`}
-            className="mr-1 inline-block rounded border border-ah-200 bg-ah-50 px-1.5 py-0.2 font-mono text-[10px] text-ah-700 align-baseline hover:border-ah-400 hover:bg-ah-100"
+            className="mr-1 inline-block rounded-full border border-ah-200 bg-ah-50 px-2 py-0.2 font-mono text-[10px] text-ah-700 align-baseline hover:border-ah-400 hover:bg-ah-100"
           >
             {cid}
           </a>
@@ -89,7 +89,7 @@ export default function AccountReportView({ report, citations, isMock = false }:
   const overallPct = Math.round((report.overall_confidence ?? 0) * 100);
 
   return (
-    <div className="rounded-lg border border-ink-200 bg-white p-4 space-y-4">
+    <div className="rounded-lg border border-ink-200 border-l-4 border-l-ah-600 bg-white p-4 space-y-4">
       <div className="border-b border-ink-100 pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -138,17 +138,12 @@ export default function AccountReportView({ report, citations, isMock = false }:
                     {section.number}. {section.title}
                   </h3>
                   <SectionStatusBadge section={section} />
-                  {section.contactability && (
-                    <span className="rounded-full border border-ink-200 bg-ink-50 px-2 py-0.5 font-mono text-[10px] text-ink-600">
-                      Contactability: {section.contactability}
-                    </span>
-                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="h-1.5 w-16 overflow-hidden rounded-full bg-ink-100">
                     <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                   </div>
-                  <span className="font-mono text-xs text-ink-600">{conf.toFixed(2)}</span>
+                  <span className="font-mono text-xs font-bold text-ink-700">{conf.toFixed(2)}</span>
                 </div>
               </div>
 
@@ -170,6 +165,10 @@ export default function AccountReportView({ report, citations, isMock = false }:
             </div>
           );
         })}
+      </div>
+
+      <div className="rounded-lg border border-ah-200 bg-ah-50/70 p-3 text-xs leading-relaxed text-ah-900">
+        <span className="font-semibold">A2 Account Intelligence is used here:</span> builds all 8 sections from public web pages with rule-based extraction (no LLM). Every factual sentence carries a citation; unsupported statements are dropped or labelled Inferred. Section 6 is a placeholder from Agent 3.
       </div>
     </div>
   );

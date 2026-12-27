@@ -5,7 +5,7 @@ import cfg from "@/agent.config";
 
 export default function Page() {
   return (
-    <AgentShell>
+    <AgentShell wide={cfg.surface === "dashboard"}>
       {cfg.surface === "dashboard" ? <DashboardSurface /> : <ChatSurface />}
     </AgentShell>
   );
