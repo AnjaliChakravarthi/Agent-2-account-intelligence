@@ -200,11 +200,11 @@ function mockResponse(q: string): AgentResponse {
 
 export async function callAgent(cfg: AgentConfig, query: string): Promise<AgentResponse> {
   if (cfg.api.mock) return mockResponse(query);
-  // company_name mirrors query because the dashboard has a single input; the backend uses company_name for the search text when present, otherwise query, so behaviour is identical.
+  // Send only query so the backend extracts the company name from it.
   const res = await fetch(cfg.api.endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, company_name: query }),
+    body: JSON.stringify({ query }),
   });
   if (!res.ok) throw new Error(`Agent service returned ${res.status}`);
   return (await res.json()) as AgentResponse;

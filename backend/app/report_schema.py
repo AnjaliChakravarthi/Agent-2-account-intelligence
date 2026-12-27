@@ -183,7 +183,7 @@ def sanitize_source_text(text: str, *, check_nav: bool = True) -> str:
 
 
 def extract_company_name(query: str, company_name: str | None = None) -> str:
-    if company_name and company_name.strip():
+    if company_name and company_name.strip() and company_name.strip().lower() != query.strip().lower():
         return company_name.strip()
     cleaned = re.sub(
         r"(?i)^\s*(?:research|find|analyze|prepare|profile)\b(?:\s+(?:on|about|for))?\s*",
