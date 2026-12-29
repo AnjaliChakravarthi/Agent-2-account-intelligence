@@ -151,9 +151,26 @@ def test_eval_gate_retry_exhausts():
     assert "citation_coverage_below_0.80" in ev["gate_failure_reasons"]
 
 
-def test_eval_gate_skips_retry_when_5_sources_already_used():
+def test_eval_gate_skips_retry_when_8_sources_already_used():
+    eight_cits = [
+        {"doc_id": f"SRC-{i:03d}", "section": "S", "snippet": "text", "url": f"https://ex{i}.com"}
+        for i in range(1, 9)
+    ]
+    state = {
+        "query": "Acme Corp",
+        "report": _sample_report(citation_ids=[]),
+        "citations": eight_cits,
+        "documents": _sample_documents(),
+        "draft": "Acme Corp",
+    }
+    _, ev = asyncio.run(run_eval_gate(state=state, start_time=time.perf_counter()))
+    assert ev["retries_used"] == 0
+    assert ev["eval_gate_passed"] is False
+
+
+def test_eval_gate_retries_when_5_sources_and_low_coverage():
     five_cits = [
-        {"doc_id": f"SRC-00{i}", "section": "S", "snippet": "text", "url": f"https://ex{i}.com"}
+        {"doc_id": f"SRC-{i:03d}", "section": "S", "snippet": "text", "url": f"https://ex{i}.com"}
         for i in range(1, 6)
     ]
     state = {
@@ -163,9 +180,12 @@ def test_eval_gate_skips_retry_when_5_sources_already_used():
         "documents": _sample_documents(),
         "draft": "Acme Corp",
     }
-    _, ev = asyncio.run(run_eval_gate(state=state, start_time=time.perf_counter()))
-    assert ev["retries_used"] == 0
-    assert ev["eval_gate_passed"] is False
+
+    async def fake_search(q: str, n: int):
+        return []
+
+    _, ev = asyncio.run(run_eval_gate(state=state, start_time=time.perf_counter(), search_fn=fake_search))
+    assert ev["retries_used"] > 0
 
 
 def test_eval_gate_latency_over_90s_fails_and_skips_retries():

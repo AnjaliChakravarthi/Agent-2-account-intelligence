@@ -122,6 +122,10 @@ async def research(request: AgentRequest):
                 "documents": trimmed_documents,
                 "report": result.get("report"),
                 "eval": eval_obj,
+                # search_seconds = all search calls including retries;
+                # fetch_seconds = all fetches including retries;
+                # extract_seconds = report building
+                "timings": result.get("timings", {"search_seconds": 0.0, "fetch_seconds": 0.0, "extract_seconds": 0.0}),
             },
         )
 

@@ -234,7 +234,7 @@ async def run_eval_gate(
             eval_obj["citation_coverage"] is None
             or eval_obj["citation_coverage"] >= 0.80
             or attempt == 2
-            or len(current.get("citations", [])) >= 5
+            or len(current.get("citations", [])) >= 8
             or elapsed > 90.0
         ):
             return current, eval_obj

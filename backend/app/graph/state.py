@@ -14,3 +14,5 @@ class AgentState(TypedDict, total=False):
     unresolved_reason: str | None
     raw: dict[str, Any]
     report: dict[str, Any]
+    workflow_start: float
+    timings: dict[str, float]
