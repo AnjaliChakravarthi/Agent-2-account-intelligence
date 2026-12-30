@@ -16,3 +16,5 @@ class AgentState(TypedDict, total=False):
     report: dict[str, Any]
     workflow_start: float
     timings: dict[str, float]
+    official_domain: str | None
+    search_status: str | None

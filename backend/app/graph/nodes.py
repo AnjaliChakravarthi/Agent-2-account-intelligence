@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 import sys
 import time
@@ -26,6 +28,8 @@ from ..research_service import (
     is_login_or_account_url,
     normalize_url,
 )
+
+logger = logging.getLogger(__name__)
 
 
 async def _mcp_search(query: str, max_results: int):
@@ -131,6 +135,69 @@ _SITE_QUERY_TEMPLATES = {
     "decision_makers": "site:{domain} leadership management board",
 }
 
+LOW_VALUE_HOSTS = frozenset({
+    "scribd.com",
+    "slideshare.net",
+    "issuu.com",
+    "calameo.com",
+    "academia.edu",
+    "researchgate.net",
+})
+
+SECTION_PATH_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "decision_makers": (
+        "leadership",
+        "management",
+        "board",
+        "executive",
+        "committee",
+        "team",
+        "governance",
+        "profile",
+    ),
+    "opportunities": ("partner", "alliance", "solutions"),
+    "technology_assessment": ("platform", "technology", "engineering"),
+    "business_overview": ("about", "overview"),
+}
+
+
+def _domain_key(host: str, official_domain: str | None) -> str:
+    if official_domain:
+        norm_official = _strip_www(official_domain)
+        if host == norm_official or host.endswith(f".{norm_official}"):
+            return norm_official
+    return host
+
+
+def _domain_cap(host: str, official_domain: str | None) -> int:
+    if not official_domain:
+        return 2
+    norm_official = _strip_www(official_domain)
+    if host == norm_official or host.endswith(f".{norm_official}"):
+        return 4
+    return 2
+
+
+def prioritize_section_results(section_id: str, results: list[dict]) -> list[dict]:
+    """Order section search results by path keywords and host quality, preserving rank on ties."""
+    keywords = SECTION_PATH_KEYWORDS.get(section_id, ())
+
+    def _score(item: dict) -> int:
+        url = item.get("url") or ""
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        path = (parsed.path or "").lower()
+        score = 0
+        if keywords and any(kw in path for kw in keywords):
+            score += 2
+        if host.startswith("videos.") or any(
+            host == d or host.endswith(f".{d}") for d in LOW_VALUE_HOSTS
+        ):
+            score -= 2
+        return score
+
+    return sorted(results, key=lambda item: -_score(item))
+
 
 def _strip_www(host: str) -> str:
     return host.lower().removeprefix("www.")
@@ -200,6 +267,8 @@ async def search_public_sources(state):
 
     per_section_results: list[list[dict]] = []
     official_domain: str | None = None
+    any_raised = False
+    raw_result_count = 0
 
     for idx, section_id in enumerate(SECTION_QUERY_IDS):
         if idx > 0 and time.monotonic() - search_start >= 30.0:
@@ -208,18 +277,47 @@ async def search_public_sources(state):
             query = _SITE_QUERY_TEMPLATES[section_id].format(domain=official_domain)
         else:
             query = _GENERAL_QUERY_TEMPLATES[section_id].format(company=company)
+
+        results: list[dict] = []
         try:
             results = await _mcp_search(query, settings.max_search_results)
-        except (OSError, ValueError, RuntimeError):
+        except (OSError, ValueError, RuntimeError) as exc:
+            any_raised = True
+            logger.warning("Search failed (%s): %s", type(exc).__name__, str(exc)[:200])
             results = []
-        per_section_results.append(results)
+
+        if not results and time.monotonic() - search_start + 2.0 < 30.0:
+            await asyncio.sleep(2.0)
+            try:
+                results = await _mcp_search(query, settings.max_search_results)
+            except (OSError, ValueError, RuntimeError) as exc:
+                any_raised = True
+                logger.warning("Search retry failed (%s): %s", type(exc).__name__, str(exc)[:200])
+                results = []
+
+        raw_result_count += len(results)
+        prioritized = prioritize_section_results(section_id, results)
+        per_section_results.append(prioritized)
         if section_id == "business_overview":
             official_domain = detect_official_domain(company, results, state.get("company_website"))
 
     merged = interleave_results(per_section_results)
+    if not merged and raw_result_count == 0:
+        search_status = "unreachable" if any_raised else "empty"
+    elif raw_result_count > 0 and not merged:
+        search_status = "filtered"
+    else:
+        search_status = "ok"
+
     timings = dict(state.get("timings") or {})
     timings["search_seconds"] = round(time.monotonic() - search_start, 3)
-    return {"search_results": merged, "workflow_start": workflow_start, "timings": timings}
+    return {
+        "search_results": merged,
+        "workflow_start": workflow_start,
+        "timings": timings,
+        "official_domain": official_domain,
+        "search_status": search_status,
+    }
 
 
 def fetch_sources(state):
@@ -228,6 +326,7 @@ def fetch_sources(state):
     workflow_start = state.get("workflow_start") or time.monotonic()
     fetch_start = time.monotonic()
 
+    official_domain = state.get("official_domain")
     docs=[]; citations=[]; seen_urls: set[str] = set(); domain_counts: dict[str, int] = {}
     for item in state.get("search_results", []):
         if len(citations) >= 8:
@@ -238,7 +337,8 @@ def fetch_sources(state):
         if not url or is_blocked_domain(url) or is_login_or_account_url(url):
             continue
         host = _strip_www(urlparse(url).hostname or "")
-        if domain_counts.get(host, 0) >= 2:
+        host_key = _domain_key(host, official_domain)
+        if domain_counts.get(host_key, 0) >= _domain_cap(host, official_domain):
             continue
         norm = normalize_url(url)
         if norm in seen_urls:
@@ -249,14 +349,15 @@ def fetch_sources(state):
             if is_blocked_domain(doc["url"]) or is_login_or_account_url(doc["url"]) or is_login_or_account_title(doc.get("title","")):
                 continue
             doc_host = _strip_www(urlparse(doc["url"]).hostname or "")
-            if domain_counts.get(doc_host, 0) >= 2:
+            doc_host_key = _domain_key(doc_host, official_domain)
+            if domain_counts.get(doc_host_key, 0) >= _domain_cap(doc_host, official_domain):
                 continue
             doc_norm = normalize_url(doc["url"])
             if doc_norm in seen_urls:
                 continue
             seen_urls.add(norm)
             seen_urls.add(doc_norm)
-            domain_counts[doc_host] = domain_counts.get(doc_host, 0) + 1
+            domain_counts[doc_host_key] = domain_counts.get(doc_host_key, 0) + 1
             doc["search_snippet"]=clean_snippet(item.get("snippet",""))
             docs.append(doc)
             citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":clean_snippet(sanitize_source_text(doc["text"], check_nav=True)),"url":doc["url"]})
@@ -279,11 +380,20 @@ def compile_report(state):
     timings = dict(state.get("timings") or {})
     timings["extract_seconds"] = round(time.monotonic() - extract_start, 3)
     if not docs:
+        reason_map = {
+            "unreachable": "Search service unreachable",
+            "empty": "Search returned no results",
+            "filtered": "Search results were all filtered out",
+            "ok": "All source fetches failed",
+        }
         return {
             "draft": draft,
             "confidence": 0.0,
             "needs_human": True,
-            "unresolved_reason": "No usable public source documents were retrieved.",
+            "unresolved_reason": reason_map.get(
+                state.get("search_status") or "",
+                "No usable public source documents were retrieved.",
+            ),
             "report": report,
             "timings": timings,
         }
