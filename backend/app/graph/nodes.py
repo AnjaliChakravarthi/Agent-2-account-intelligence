@@ -320,6 +320,14 @@ async def search_public_sources(state):
     }
 
 
+def _is_leadership_url(url: str, title: str = "") -> bool:
+    combined = f"{url} {title}".lower()
+    return any(
+        kw in combined
+        for kw in ("management-profiles", "leadership", "board-of-directors", "executive", "directors", "management")
+    )
+
+
 def fetch_sources(state):
     settings = get_settings()
     fetch_deadline = min(75.0, 90.0 - settings.fetch_timeout_seconds - 5.0)
@@ -327,8 +335,58 @@ def fetch_sources(state):
     fetch_start = time.monotonic()
 
     official_domain = state.get("official_domain")
+    norm_official = _strip_www(official_domain) if official_domain else ""
+    search_items = state.get("search_results", [])
+
+    leadership_candidates = 0
+    if norm_official:
+        for item in search_items:
+            u = item.get("url") or ""
+            if not u or is_blocked_domain(u) or is_login_or_account_url(u):
+                continue
+            h = _strip_www(urlparse(u).hostname or "")
+            if _domain_key(h, official_domain) == norm_official and _is_leadership_url(u, item.get("title") or ""):
+                leadership_candidates += 1
+    reserved_leadership = min(2, leadership_candidates)
+
     docs=[]; citations=[]; seen_urls: set[str] = set(); domain_counts: dict[str, int] = {}
-    for item in state.get("search_results", []):
+    deferred_official: list[dict] = []
+
+    def _try_fetch(item: dict) -> bool:
+        url = item.get("url") or ""
+        if not url or is_blocked_domain(url) or is_login_or_account_url(url):
+            return False
+        host = _strip_www(urlparse(url).hostname or "")
+        host_key = _domain_key(host, official_domain)
+        if domain_counts.get(host_key, 0) >= _domain_cap(host, official_domain):
+            return False
+        norm = normalize_url(url)
+        if norm in seen_urls:
+            return False
+        try:
+            doc=fetch_document(url)
+            if len(doc["text"])<80: return False
+            if is_blocked_domain(doc["url"]) or is_login_or_account_url(doc["url"]) or is_login_or_account_title(doc.get("title","")):
+                return False
+            doc_host = _strip_www(urlparse(doc["url"]).hostname or "")
+            doc_host_key = _domain_key(doc_host, official_domain)
+            if domain_counts.get(doc_host_key, 0) >= _domain_cap(doc_host, official_domain):
+                return False
+            doc_norm = normalize_url(doc["url"])
+            if doc_norm in seen_urls:
+                return False
+            seen_urls.add(norm)
+            seen_urls.add(doc_norm)
+            domain_counts[doc_host_key] = domain_counts.get(doc_host_key, 0) + 1
+            doc["search_snippet"]=clean_snippet(item.get("snippet",""))
+            docs.append(doc)
+            citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":clean_snippet(sanitize_source_text(doc["text"], check_nav=True)),"url":doc["url"]})
+            return True
+        except (httpx.HTTPError, ValueError, OSError, PyPdfError) as exc:
+            docs.append({"url":item.get("url"),"title":item.get("title"),"fetch_error":str(exc)[:180],"text":""})
+            return False
+
+    for item in search_items:
         if len(citations) >= 8:
             break
         if time.monotonic() - workflow_start >= fetch_deadline:
@@ -338,31 +396,21 @@ def fetch_sources(state):
             continue
         host = _strip_www(urlparse(url).hostname or "")
         host_key = _domain_key(host, official_domain)
-        if domain_counts.get(host_key, 0) >= _domain_cap(host, official_domain):
+        is_official = bool(norm_official and host_key == norm_official)
+        is_leader = is_official and _is_leadership_url(url, item.get("title") or "")
+        if is_official and not is_leader and reserved_leadership > 0 and domain_counts.get(host_key, 0) >= _domain_cap(host, official_domain) - reserved_leadership:
+            deferred_official.append(item)
             continue
-        norm = normalize_url(url)
-        if norm in seen_urls:
-            continue
-        try:
-            doc=fetch_document(url)
-            if len(doc["text"])<80: continue
-            if is_blocked_domain(doc["url"]) or is_login_or_account_url(doc["url"]) or is_login_or_account_title(doc.get("title","")):
-                continue
-            doc_host = _strip_www(urlparse(doc["url"]).hostname or "")
-            doc_host_key = _domain_key(doc_host, official_domain)
-            if domain_counts.get(doc_host_key, 0) >= _domain_cap(doc_host, official_domain):
-                continue
-            doc_norm = normalize_url(doc["url"])
-            if doc_norm in seen_urls:
-                continue
-            seen_urls.add(norm)
-            seen_urls.add(doc_norm)
-            domain_counts[doc_host_key] = domain_counts.get(doc_host_key, 0) + 1
-            doc["search_snippet"]=clean_snippet(item.get("snippet",""))
-            docs.append(doc)
-            citations.append({"doc_id":f"SRC-{len(citations)+1:03d}","section":doc["title"],"snippet":clean_snippet(sanitize_source_text(doc["text"], check_nav=True)),"url":doc["url"]})
-        except (httpx.HTTPError, ValueError, OSError, PyPdfError) as exc:
-            docs.append({"url":item.get("url"),"title":item.get("title"),"fetch_error":str(exc)[:180],"text":""})
+        if is_leader and reserved_leadership > 0:
+            reserved_leadership -= 1
+        _try_fetch(item)
+
+    for item in deferred_official:
+        if len(citations) >= 8:
+            break
+        if time.monotonic() - workflow_start >= fetch_deadline:
+            break
+        _try_fetch(item)
     timings = dict(state.get("timings") or {})
     timings["fetch_seconds"] = round(time.monotonic() - fetch_start, 3)
     return {"documents":docs,"citations":citations,"timings":timings}

@@ -4,6 +4,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from .decision_maker_extractor import extract_decision_makers, role_rank
 from .research_service import clean_snippet, is_blocked_domain
 
 NOT_FOUND_TEXT = "Not found in public sources"
@@ -264,7 +265,7 @@ def build_eight_section_report(
         if not text or is_blocked_domain(url):
             continue
         safe_text = sanitize_source_text(text)
-        if not safe_text:
+        if not safe_text and not extract_decision_makers(text, target_company):
             continue
         cit_id = citations[idx]["doc_id"] if idx < len(citations) else f"SRC-{idx + 1:03d}"
         domain = (urlparse(url).hostname or "").lower()
@@ -273,6 +274,7 @@ def build_eight_section_report(
             "url": url,
             "domain": domain,
             "title": sanitize_source_text(doc.get("title") or "", check_nav=False),
+            "text": text,
             "sentences": [s.strip() for s in _SENTENCE_SPLIT_RE.split(safe_text) if len(s.strip()) >= 25],
         })
 
@@ -365,28 +367,89 @@ def build_eight_section_report(
         matched_texts: list[str] = []
         matched_domains: set[str] = set()
 
-        for doc in usable_docs:
-            for sent in doc["sentences"]:
-                if _starts_with_lowercase_fragment(sent):
-                    continue
-                if sec_id == "decision_makers" and not _is_valid_decision_maker_sentence(sent, target_company):
-                    continue
-                sent_lower = sent.lower()
-                if any(re.search(rf"\b{re.escape(kw)}\b", sent_lower) for kw in keywords):
-                    matched_claims.append({
-                        "text": sent,
-                        "provenance": "sourced",
-                        "citation_ids": [doc["doc_id"]],
-                    })
-                    matched_texts.append(sent)
-                    if doc["title"]:
-                        matched_titles.append(doc["title"])
-                    if doc["domain"]:
-                        matched_domains.add(doc["domain"])
-                    if len(matched_claims) >= 4:
-                        break
-            if len(matched_claims) >= 4:
-                break
+        if sec_id == "decision_makers":
+            def _is_mgmt_page(d: dict[str, Any]) -> bool:
+                u = (d.get("url") or "").lower()
+                t = (d.get("title") or "").lower()
+                if u.endswith(".pdf"):
+                    return False
+                return any(k in u or k in t for k in ("management-profiles", "leadership", "board-of-directors", "board of directors", "executive"))
+
+            def _is_dated_pdf(d: dict[str, Any]) -> bool:
+                u = (d.get("url") or "").lower()
+                t = (d.get("title") or "").lower()
+                return u.endswith(".pdf") or "annual report" in t
+
+            ordered_docs = sorted(
+                usable_docs,
+                key=lambda d: (0 if _is_mgmt_page(d) else (2 if _is_dated_pdf(d) else 1)),
+            )
+            by_name: dict[str, dict[str, Any]] = {}
+            for doc in ordered_docs:
+                is_dated = _is_dated_pdf(doc)
+                extracted = extract_decision_makers(doc["text"], target_company)
+                for item in extracted:
+                    key = " ".join(item["name"].split()).lower()
+                    if key in by_name:
+                        if is_dated and not by_name[key]["is_dated"]:
+                            continue
+                        if len(item["title"]) > len(by_name[key]["title"]) and is_dated == by_name[key]["is_dated"]:
+                            by_name[key] = {
+                                **item,
+                                "doc_id": doc["doc_id"],
+                                "doc_title": doc["title"],
+                                "doc_domain": doc["domain"],
+                                "is_dated": is_dated,
+                            }
+                    else:
+                        by_name[key] = {
+                            **item,
+                            "doc_id": doc["doc_id"],
+                            "doc_title": doc["title"],
+                            "doc_domain": doc["domain"],
+                            "is_dated": is_dated,
+                        }
+
+            ranked = sorted(
+                (v for v in by_name.values() if v.get("claim_text")),
+                key=lambda v: role_rank(v["title"]),
+            )[:4]
+            for item in ranked:
+                claim_text = item["claim_text"]
+                matched_claims.append({
+                    "text": claim_text,
+                    "provenance": "sourced",
+                    "citation_ids": [item["doc_id"]],
+                })
+                matched_texts.append(claim_text)
+                if item["doc_title"]:
+                    matched_titles.append(item["doc_title"])
+                if item["doc_domain"]:
+                    matched_domains.add(item["doc_domain"])
+
+        if not matched_claims:
+            for doc in usable_docs:
+                for sent in doc["sentences"]:
+                    if _starts_with_lowercase_fragment(sent):
+                        continue
+                    if sec_id == "decision_makers" and not _is_valid_decision_maker_sentence(sent, target_company):
+                        continue
+                    sent_lower = sent.lower()
+                    if any(re.search(rf"\b{re.escape(kw)}\b", sent_lower) for kw in keywords):
+                        matched_claims.append({
+                            "text": sent,
+                            "provenance": "sourced",
+                            "citation_ids": [doc["doc_id"]],
+                        })
+                        matched_texts.append(sent)
+                        if doc["title"]:
+                            matched_titles.append(doc["title"])
+                        if doc["domain"]:
+                            matched_domains.add(doc["domain"])
+                        if len(matched_claims) >= 4:
+                            break
+                if len(matched_claims) >= 4:
+                    break
 
         if not matched_claims:
             not_found_sections.append(sec_title)
