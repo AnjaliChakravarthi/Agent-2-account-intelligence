@@ -77,6 +77,8 @@ def _is_person_name(candidate: str) -> bool:
     for tok in tokens:
         if not _NAME_TOKEN_RE.match(tok):
             return False
+        if tok.isupper() and len(tok.rstrip(".")) >= 2:
+            return False
         if tok.rstrip(".").lower() in _NON_PERSON_WORDS:
             return False
     return True

@@ -119,15 +119,24 @@ def fetch_document(url: str) -> dict:
         response.raise_for_status()
         if len(response.content)>settings.max_fetch_bytes: raise ValueError("Source exceeds configured size limit")
         ctype=response.headers.get("content-type","").lower()
+        mailto_emails: list[str] = []
         if "pdf" in ctype or url.lower().endswith(".pdf"):
             reader=PdfReader(BytesIO(response.content))
             text="\n".join((page.extract_text() or "") for page in reader.pages)
             title=url.rsplit("/",1)[-1]
         else:
             soup=BeautifulSoup(response.text,"html.parser")
+            seen_mailto: set[str] = set()
+            for a_tag in soup.find_all("a", href=True):
+                href = str(a_tag["href"]).strip()
+                if href.lower().startswith("mailto:"):
+                    addr = href[7:].split("?", 1)[0].strip().lower()
+                    if addr and addr not in seen_mailto:
+                        seen_mailto.add(addr)
+                        mailto_emails.append(addr)
             for node in soup(["script","style","nav","footer","header","noscript","aside","menu"]): node.decompose()
             title=(soup.title.get_text(" ",strip=True) if soup.title else url)
             text=soup.get_text(" ",strip=True)
         title = _strip_control_chars(title)
         text = re.sub(r" +", " ", _strip_control_chars(text)).strip()[:30000]
-        return {"url":str(response.url),"title":title,"text":text,"content_type":ctype,"status":response.status_code}
+        return {"url":str(response.url),"title":title,"text":text,"mailto_emails":mailto_emails,"content_type":ctype,"status":response.status_code}

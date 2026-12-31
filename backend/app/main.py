@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import time
 from contextlib import asynccontextmanager
@@ -9,6 +10,7 @@ import httpx
 from fastapi import FastAPI, HTTPException
 
 from .config import get_settings, get_spec
+from .contacts import build_contacts
 from .contracts import AgentRequest, AgentResponse
 from .database import get_connection, initialize_database, save_research
 from .eval_gate import run_eval_gate
@@ -105,11 +107,41 @@ async def research(request: AgentRequest):
 
         trimmed_documents = [
             {
-                **{k: v for k, v in doc.items() if k != "text"},
+                **{k: v for k, v in doc.items() if k not in ("text", "mailto_emails")},
                 "text_length": len(doc.get("text") or ""),
             }
             for doc in result.get("documents", [])
         ]
+
+        try:
+            contacts_data = await build_contacts(
+                documents=result.get("documents", []),
+                citations=result.get("citations", []),
+                company_name=request.company_name or "",
+                official_domain=result.get("official_domain"),
+                run_elapsed_seconds=time.perf_counter() - start_time,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logging.getLogger(__name__).warning("Contacts processing failed: %s", exc)
+            contacts_data = {
+                "contacts": [],
+                "company_emails": [],
+                "contacts_summary": {"Verified": 0, "Risky": 0, "Invalid": 0, "Unknown": 0},
+            }
+
+        raw_payload = {
+            "search_results": result.get("search_results", []),
+            "documents": trimmed_documents,
+            "report": result.get("report"),
+            "eval": eval_obj,
+            # search_seconds = all search calls including retries;
+            # fetch_seconds = all fetches including retries;
+            # extract_seconds = report building
+            "timings": result.get("timings", {"search_seconds": 0.0, "fetch_seconds": 0.0, "extract_seconds": 0.0}),
+            "contacts": contacts_data["contacts"],
+            "company_emails": contacts_data["company_emails"],
+            "contacts_summary": contacts_data["contacts_summary"],
+        }
 
         response = AgentResponse(
             answer_text=result.get("draft", "No research report generated."),
@@ -117,19 +149,11 @@ async def research(request: AgentRequest):
             confidence=result.get("confidence"),
             needs_human=needs_human,
             unresolved_reason=result.get("unresolved_reason"),
-            raw={
-                "search_results": result.get("search_results", []),
-                "documents": trimmed_documents,
-                "report": result.get("report"),
-                "eval": eval_obj,
-                # search_seconds = all search calls including retries;
-                # fetch_seconds = all fetches including retries;
-                # extract_seconds = report building
-                "timings": result.get("timings", {"search_seconds": 0.0, "fetch_seconds": 0.0, "extract_seconds": 0.0}),
-            },
+            raw=raw_payload,
         )
 
-        save_research(request, response)
+        db_raw = {k: v for k, v in raw_payload.items() if k not in ("contacts", "company_emails")}
+        save_research(request, response.model_copy(update={"raw": db_raw}))
         return response
 
     except Exception as exc:
