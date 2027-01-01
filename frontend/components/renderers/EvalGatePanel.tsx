@@ -73,8 +73,7 @@ export default function EvalGatePanel({ evalResult }: { evalResult?: EvalGateRes
       </div>
 
       <div className="mt-3 rounded-lg border border-ah-200 bg-ah-50/70 p-2.5 text-[11px] leading-relaxed text-ah-800">
-        Retries broaden the search if coverage is under 80% (max 2); skipped when 5 sources are already used.
-      </div>
+        Retries broaden the search if coverage is under 80% (max 2); skipped when 8 sources are already used.      </div>
     </div>
   );
 }
