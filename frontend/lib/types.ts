@@ -69,9 +69,40 @@ export interface EvalGateResult {
   retries_used: number;
 }
 
+export type EmailStatus = "Verified" | "Risky" | "Invalid" | "Unknown";
+
+export interface ContactItem {
+  name: string | null;
+  title: string | null;
+  seniority: string | null;
+  email: string | null;
+  email_status: EmailStatus;
+  status_reason?: string | null;
+  citation_ids?: string[];
+  source_urls?: string[];
+}
+
+export interface CompanyEmailItem {
+  email: string;
+  email_status: EmailStatus;
+  status_reason?: string | null;
+  citation_ids?: string[];
+  source_urls?: string[];
+}
+
+export interface ContactsSummary {
+  Verified: number;
+  Risky: number;
+  Invalid: number;
+  Unknown: number;
+}
+
 export interface AgentRawPayload {
   report?: AccountReport;
   eval?: EvalGateResult;
+  contacts?: ContactItem[];
+  company_emails?: CompanyEmailItem[];
+  contacts_summary?: ContactsSummary;
   [key: string]: unknown;
 }
 

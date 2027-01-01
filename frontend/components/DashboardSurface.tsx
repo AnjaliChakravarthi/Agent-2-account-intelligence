@@ -105,7 +105,7 @@ export default function DashboardSurface() {
       })()}
         </section>
 
-        <TrackBSection />
+        <TrackBSection result={result} busy={busy} error={error} />
         <CombinedOutputSection result={result} isMock={cfg.api.mock} />
       </div>
     </div>
